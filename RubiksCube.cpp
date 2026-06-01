@@ -162,22 +162,174 @@ public:
         
         return true;
     }
+
+    // Converting the 54-sticker state into a single string for fast hashing
+    string toString() const {
+        string res = "";
+        for (int i = 0; i < 54; i++) {
+            switch (state[i]) {
+                case Color::WHITE:  res += 'W'; break;
+                case Color::ORANGE: res += 'O'; break;
+                case Color::GREEN:  res += 'G'; break;
+                case Color::RED:    res += 'R'; break;
+                case Color::BLUE:   res += 'B'; break;
+                case Color::YELLOW: res += 'Y'; break;
+            }
+        }
+        return res;
+    }
+
+    // Applies a specific move based on an index (0-17)
+    // We use this to iterate through all possible moves programmatically in our BFS
+    string applyMove(int moveIndex) {
+        switch(moveIndex) {
+            case 0:  u(); return "U";
+            case 1:  uPrime(); return "U'";
+            case 2:  u2(); return "U2";
+            case 3:  d(); return "D";
+            case 4:  dPrime(); return "D'";
+            case 5:  d2(); return "D2";
+            case 6:  l(); return "L";
+            case 7:  lPrime(); return "L'";
+            case 8:  l2(); return "L2";
+            case 9:  r(); return "R";
+            case 10: rPrime(); return "R'";
+            case 11: r2(); return "R2";
+            case 12: f(); return "F";
+            case 13: fPrime(); return "F'";
+            case 14: f2(); return "F2";
+            case 15: b(); return "B";
+            case 16: bPrime(); return "B'";
+            case 17: b2(); return "B2";
+            default: return "";
+        }
+    }
+
+    // Breadth-First Search to find the shortest sequence of moves to solve the cube
+    string solveBFS() {
+        // Queue stores pairs of {Current_Cube_State, Path_Taken_To_Get_Here}
+        queue<pair<RubiksCube, string>> q;
+        
+        // Visited set stores the string representation of seen states to prevent infinite loops
+        unordered_set<string> visited;
+
+        // Start with the current state of the cube. The path is currently empty.
+        q.push({*this, ""});
+        visited.insert(this->toString());
+
+        int nodesExpanded = 0; // Tracks how many states we check
+
+        while (!q.empty()) {
+            pair<RubiksCube, string> current = q.front();
+            q.pop();
+            
+            RubiksCube currCube = current.first;
+            string path = current.second;
+            nodesExpanded++;
+
+            // 1. Goal Check
+            if (currCube.isSolved()) {
+                cout << "Solution found! Checked " << nodesExpanded << " unique states." << endl;
+                return path.empty() ? "Cube is already solved." : path;
+            }
+
+            // 2. Generate Children (Explore all 18 branches)
+            for (int i = 0; i < 18; i++) {
+                RubiksCube nextCube = currCube; // Make a copy of the current state
+                string moveName = nextCube.applyMove(i); // Apply the move to the copy
+                string nextStateStr = nextCube.toString(); // Hash the new state
+
+                // 3. Cycle Detection
+                if (visited.find(nextStateStr) == visited.end()) {
+                    visited.insert(nextStateStr);
+                    // Push the new cube state and append the move to the running path log
+                    q.push({nextCube, path + moveName + " "}); 
+                }
+            }
+        }
+        return "No solution found.";
+    }
+
+    // IDDFS Algorithm -
+    // Depth-Limited Search (DLS) Helper
+    bool depthLimitedSearch(RubiksCube currentCube, int depthLeft, string currentPath, string& solution) {
+        // 1. Goal Check
+        if (currentCube.isSolved()) {
+            solution = currentPath;
+            return true;
+        }
+
+        // 2. Hard Stop: If we run out of allowed depth, turn around.
+        if (depthLeft == 0) return false;
+
+        // 3. Generate and explore children
+        for (int i = 0; i < 18; i++) {
+            RubiksCube nextCube = currentCube;       // Copy the state
+            string moveName = nextCube.applyMove(i); // Apply a move
+
+            // Dive deeper recursively
+            if (depthLimitedSearch(nextCube, depthLeft - 1, currentPath + moveName + " ", solution)) {
+                return true; // If a child found the solution, bubble it up!
+            }
+        }
+        return false;
+    }
+
+    // Iterative Deepening DFS
+    string solveIDDFS(int max_depth = 7) {
+        string solution = "";
+        
+        for (int limit = 0; limit <= max_depth; limit++) {
+            cout << "Currently exploring depth limit: " << limit << "..." << endl;
+            
+            // Kick off the DFS from the current state (*this)
+            if (depthLimitedSearch(*this, limit, "", solution)) {
+                return solution.empty() ? "Cube is already solved." : solution;
+            }
+        }
+        
+        return "No solution found within depth " + to_string(max_depth);
+    }
+
+    //Random Scrambler
+    string randomScramble(int numMoves) {
+        string scrambleStr = "";
+        srand(time(0)); // Seed the random number generator
+        
+        for (int i = 0; i < numMoves; i++) {
+            int randomMoveIndex = rand() % 18;
+            scrambleStr += applyMove(randomMoveIndex) + " ";
+        }
+        
+        return scrambleStr;
+    }
 };
 
 int main() {
     RubiksCube myCube;
     
-    cout << "Is cube solved initially? " << (myCube.isSolved() ? "Yes" : "No") << endl;
+    // 1. Generate a random 6-move scramble
+    int scrambleDepth = 6;
+    cout << "Generating a random " << scrambleDepth << "-move scramble..." << endl;
+    string appliedScramble = myCube.randomScramble(scrambleDepth);
     
-    // Perform the "Sexy Move" (R U R' U') 6 times
-    for(int i = 0; i < 6; i++) {
-        myCube.r();
-        myCube.u();
-        myCube.rPrime();
-        myCube.uPrime();
-    }
+    cout << "Scramble sequence: " << appliedScramble << endl;
+    cout << "Is cube solved? " << (myCube.isSolved() ? "Yes" : "No") << endl;
+    cout << "-----------------------------------" << endl;
     
-    cout << "Is cube solved after 6 Sexy Moves? " << (myCube.isSolved() ? "Yes" : "No") << endl;
+    // 2. Solving with IDDFS algorithm
+    cout << "Starting IDDFS Solver..." << endl;
+    clock_t start = clock();
+    
+    // We set the limit to exactly our scramble depth
+    string solution = myCube.solveIDDFS(scrambleDepth);
+    
+    clock_t end = clock();
+    double time_taken = double(end - start) / double(CLOCKS_PER_SEC);
+    
+    cout << "-----------------------------------" << endl;
+    cout << "Solution Path: " << solution << endl;
+    cout << "Time taken: " << fixed << time_taken << setprecision(5) << " seconds." << endl;
     
     return 0;
 }
